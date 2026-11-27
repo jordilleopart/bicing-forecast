@@ -1,6 +1,6 @@
 # bicing-forecast
 
-30-minute-ahead Bicing availability forecasting for Barcelona. Work in progress (Phase 5).
+30-minute-ahead Bicing availability forecasting for Barcelona. Work in progress (Phase 6).
 
 ## Setup
 
@@ -12,6 +12,8 @@ uv run python -m bicing.data                      # clean data to data/processed
 uv run python scripts/download_weather.py
 uv run python -m bicing.model                     # train and score on validation
 uv run python -m bicing.model --test              # final scores on the test set
+uv run python -m bicing.model --horizon 60        # same, 60 minutes ahead
+uv run python -m bicing.tools "pl del mar" "2026-10-20 08:00"
 uv run python -m unittest discover tests
 uv run python -m bicing.data                      # clean -> data/processed/status_15min.parquet
 ```
@@ -48,13 +50,19 @@ Holidays: [Barcelona city calendar](https://ajuntament.barcelona.cat/calendarife
 
 ## Features and evaluation
 
-- Target: bikes available 30 minutes ahead.
+- Target: bikes available 30 or 60 minutes ahead (one set of models for each).
 - Features: station, free docks now, bikes now and 15/30/60 minutes earlier, local hour, weekday and holiday flag of the
   predicted moment, latest hourly temperature and rain, capacity.
 - Split by date: train July and September, validate 6-18 October, test 19-31 October.
 - Baselines: "same as now", and the training average per station, weekday and hour (holidays count as Sundays).
-- Models (LightGBM): the change in bikes over 30 minutes (L1 loss), and two classifiers for the
+- Models (LightGBM): the change in bikes until the target time (L1 loss), and two classifiers for the
   probability of being empty (0 bikes) or full (0 free docks).
 - Validation also decides when training stops, so only the test scores are fully independent.
 - On macOS, LightGBM needs OpenMP: `brew install libomp`.
 - Limitation: training uses historical weather; live forecasts would need a current weather source.
+
+## Forecast tools (`src/bicing/tools.py`)
+
+Replay mode: forecasts for a past moment in the test period (19-31 October), shown next to what
+really happened. `forecast_station` covers one station, `riskiest_stations` ranks the stations most
+likely to become empty or full. There is no live data and no chat interface.

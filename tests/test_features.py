@@ -37,6 +37,12 @@ class FeatureTest(unittest.TestCase):
         self.assertEqual(row.target_time - row.time, pd.Timedelta(minutes=30))
         self.assertTrue(set(FEATURES) <= set(self.data.columns))
 
+    def test_sixty_minute_horizon(self):
+        data = build_features(table("2026-10-06 08:00"), weather("2026-10-06 00:00"), horizon=60)
+        row = data.iloc[1]
+        self.assertEqual((row.bikes_now, row.target), (1, 5))
+        self.assertEqual(row.target_time - row.time, pd.Timedelta(minutes=60))
+
     def test_shifts_never_cross_stations(self):
         self.assertTrue(pd.isna(self.row(2, 0).bikes_lag_15))
         self.assertTrue(pd.isna(self.row(1, 7).target))

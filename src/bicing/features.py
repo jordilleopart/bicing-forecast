@@ -18,7 +18,7 @@ HOLIDAYS = frozenset(
 )
 TZ = "Europe/Madrid"
 STEP = pd.Timedelta(minutes=15)
-HORIZON_STEPS = 2  # 2 x 15 min = 30 minutes ahead
+HORIZONS = {30: 2, 60: 4}  # minutes ahead -> grid steps
 LAGS = {"bikes_lag_15": 1, "bikes_lag_30": 2, "bikes_lag_60": 4}  # name -> grid steps back
 
 FEATURES = [
@@ -34,18 +34,21 @@ def check_regular_grid(table: pd.DataFrame) -> None:
         raise ValueError("Expected a regular 15-minute grid per station (see bicing.data)")
 
 
-def build_features(table: pd.DataFrame, weather: pd.DataFrame) -> pd.DataFrame:
+def build_features(table: pd.DataFrame, weather: pd.DataFrame, horizon: int = 30) -> pd.DataFrame:
     """Features and target for every station and moment with a current bike count.
 
-    `target` is NaN where the count 30 minutes later is unknown, so the same function
-    serves training and live forecasting.
+    `horizon` is how many minutes ahead to predict. `target` is NaN where the later count is
+    unknown, so the same function serves training and forecasting.
     """
+    if horizon not in HORIZONS:
+        raise ValueError(f"horizon must be one of {sorted(HORIZONS)} minutes")
+    steps_ahead = HORIZONS[horizon]
     table = table.sort_values(["station_id", "time"], ignore_index=True)
     check_regular_grid(table)
     bikes = table.groupby("station_id").num_bikes_available
 
     out = table[["station_id", "time"]].copy()
-    out["target_time"] = table.time + HORIZON_STEPS * STEP
+    out["target_time"] = table.time + steps_ahead * STEP
     out["bikes_now"] = table.num_bikes_available.astype("float32")
     out["docks_now"] = table.num_docks_available.astype("float32")
     for name, steps in LAGS.items():
@@ -68,9 +71,9 @@ def build_features(table: pd.DataFrame, weather: pd.DataFrame) -> pd.DataFrame:
     out["rain_mm"] = last_hour.map(hourly.precipitation_mm).astype("float32")
 
     out["capacity"] = table.capacity.astype("float32")
-    out["target"] = bikes.shift(-HORIZON_STEPS).astype("float32")
+    out["target"] = bikes.shift(-steps_ahead).astype("float32")
 
-    out["target_docks"] = table.groupby("station_id").num_docks_available.shift(-HORIZON_STEPS).astype("float32")
+    out["target_docks"] = table.groupby("station_id").num_docks_available.shift(-steps_ahead).astype("float32")
 
     # Stations without information (no capacity) are left out.
     keep = out.bikes_now.notna() & out.capacity.notna()
