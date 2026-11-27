@@ -41,6 +41,14 @@ class ToolTest(unittest.TestCase):
                          ("2026-10-20 07:00", "2026-10-20 07:30"))
         self.assertEqual((result["bikes_now"], result["predicted_bikes"], result["actual_bikes"]), (5, 3.0, 5))
 
+    def test_station_day_is_ordered_and_limited_to_one_station(self):
+        day = forecaster().station_day(1, "2026-10-20")
+        self.assertEqual(set(day.station_id), {1})
+        self.assertTrue(day.time.is_monotonic_increasing)
+        self.assertEqual(len(day), 12)
+        with self.assertRaises(ValueError):
+            forecaster().station_day(1, "2026-10-21")
+
     def test_station_lookup(self):
         tool = forecaster()
         self.assertEqual(tool.find_station("2"), 2)

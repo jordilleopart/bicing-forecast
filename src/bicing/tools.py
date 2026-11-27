@@ -65,19 +65,36 @@ class Forecaster:
 
     def snapshot(self, at: str, minutes_ahead: int = 30) -> pd.DataFrame:
         """One row per station with data at `at`: current state, forecast and actual outcome."""
-        if minutes_ahead not in HORIZONS:
-            raise ValueError(f"minutes_ahead must be one of {sorted(HORIZONS)}")
         moment = parse_moment(at)
-        if minutes_ahead not in self._features:
-            self._features[minutes_ahead] = build_features(self.table, self.weather, minutes_ahead)
-        if minutes_ahead not in self._models:
-            self._models[minutes_ahead] = load_models(minutes_ahead)
-        features = self._features[minutes_ahead]
+        features = self._features_for(minutes_ahead)
         rows = features[features.time == moment]
         if rows.empty:
             raise ValueError(f"No station data at {local_text(moment)}")
+        result = self._predict(rows, minutes_ahead)
+        return result.join(self.stations[["name", "lat", "lon", "capacity"]], on="station_id")
+
+    def station_day(self, station_id: int, day: str, minutes_ahead: int = 30) -> pd.DataFrame:
+        """Every forecast made for one station during one local day, in time order."""
+        parse_moment(f"{day} 12:00")  # same date limits as the other tools
+        features = self._features_for(minutes_ahead)
+        rows = features[features.station_id == station_id]
+        rows = rows[rows.time.dt.tz_convert(TZ).dt.strftime("%Y-%m-%d") == day]
+        if rows.empty:
+            raise ValueError(f"Station {station_id} has no data on {day}")
+        return self._predict(rows, minutes_ahead).sort_values("time")
+
+    def _features_for(self, minutes_ahead: int) -> pd.DataFrame:
+        if minutes_ahead not in HORIZONS:
+            raise ValueError(f"minutes_ahead must be one of {sorted(HORIZONS)}")
+        if minutes_ahead not in self._features:
+            self._features[minutes_ahead] = build_features(self.table, self.weather, minutes_ahead)
+        return self._features[minutes_ahead]
+
+    def _predict(self, rows: pd.DataFrame, minutes_ahead: int) -> pd.DataFrame:
+        if minutes_ahead not in self._models:
+            self._models[minutes_ahead] = load_models(minutes_ahead)
         models = self._models[minutes_ahead]
-        result = pd.DataFrame({
+        return pd.DataFrame({
             "station_id": rows.station_id,
             "time": rows.time,
             "target_time": rows.target_time,
@@ -89,7 +106,6 @@ class Forecaster:
             "actual_bikes": rows.target,
             "actual_docks": rows.target_docks,
         })
-        return result.join(self.stations[["name", "lat", "lon", "capacity"]], on="station_id")
 
     def find_station(self, name: str) -> int:
         """Station id from a number or part of the name; raises if unknown or ambiguous."""
